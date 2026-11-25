@@ -34,9 +34,20 @@
   </form>
   <p class="muted">Stage-1 rules (company blacklist, no-gos, must-haves) are configured on the
   <a href="/system">System</a> page under <code>filter.*</code>; every verdict shows its reason in “Why”.</p>
+  <form action="/jobs" method="get" class="stack">
+    <label>Search title, company, location or source:
+      <input type="text" name="q" value="{{.Query}}"></label>
+    <label>Sort:
+      <select name="sort">
+        <option value="recent"{{if ne .Sort "score"}} selected{{end}}>Newest first</option>
+        <option value="score"{{if eq .Sort "score"}} selected{{end}}>Highest score</option>
+      </select></label>
+    <button type="submit">Apply</button>
+    <a href="/jobs">Clear</a>
+  </form>
   {{if .Jobs}}
   <table>
-    <tr><th>Title</th><th>Company</th><th>Location</th><th>Source</th><th>State</th><th>Stage 1</th><th>Why</th><th>First seen</th><th>Last seen</th></tr>
+    <tr><th>Title</th><th>Company</th><th>Location</th><th>Source</th><th>State</th><th>Stage 1</th><th>Why</th><th>Owner</th><th>First seen</th><th>Last seen</th></tr>
     {{range .Jobs}}
     <tr>
       <td><a href="{{.Link}}">{{.Title}}</a></td>
@@ -48,6 +59,18 @@
         {{if .Verdict}}<span class="badge{{if eq .Verdict "rejected"}} off{{end}}">{{.Verdict}}</span>{{if .Score}} <span class="badge">score {{.Score}}</span>{{end}}{{else}}<span class="muted">—</span>{{end}}
       </td>
       <td class="why">{{.Why}}</td>
+      <td>
+        <form action="/jobs/flag" method="post" class="inline">
+          <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+          <select name="state">
+            <option value="new"{{if eq .OwnerState "new"}} selected{{end}}>new</option>
+            <option value="seen"{{if eq .OwnerState "seen"}} selected{{end}}>seen</option>
+            <option value="applied"{{if eq .OwnerState "applied"}} selected{{end}}>applied</option>
+            <option value="hidden"{{if eq .OwnerState "hidden"}} selected{{end}}>hidden</option>
+          </select>
+          <button type="submit">Set</button>
+        </form>
+      </td>
       <td>{{.FirstSeen}}</td>
       <td>{{.LastSeen}}</td>
     </tr>

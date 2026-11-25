@@ -50,3 +50,10 @@ Rules: one lesson = one insight + one rule. If a lesson needs context, link the 
 
 - 2026-11-08 — Handover test #0: the session loop was exercised end to end with a
   docs-only task. Rule: docs-only commits still follow the full loop, including handoff.md update.
+- 2026-11-25 — Shadowed `state` inside the jobs row loop: the lifecycle state
+  variable was already named `state`, so the owner flag declaration failed
+  `go vet`. Rule: name the per-user flag `ownerState`, never reuse a domain
+  word as a local in the same scope.
+- 2026-11-25 — The new store-contract test inserted a job without a source and
+  hit the jobs.source_id foreign key. Rule: seed one source via AddSource in
+  every job fixture before UpsertJobs, even when the test is about flags.

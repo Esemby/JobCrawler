@@ -50,6 +50,14 @@ type Store interface {
 	// only; anything else errors.
 	MarkJobState(ctx context.Context, fingerprint, state string) error
 
+	// SetOwnerFlag writes one owner's Seen flag ('new', 'seen', 'applied',
+	// 'hidden'). Flags are per-user rows (ADR-0004); unknown states error.
+	SetOwnerFlag(ctx context.Context, owner, fingerprint, state string) error
+
+	// ListOwnerFlags returns the flags for one owner keyed by fingerprint.
+	// A job with no row is treated as 'new' by callers.
+	ListOwnerFlags(ctx context.Context, owner string) (map[string]string, error)
+
 	// --- verdicts (Phase 4) --------------------------------------------------
 	// SaveVerdicts upserts stage-1 results by fingerprint. Result must be
 	// 'accepted' or 'rejected'.

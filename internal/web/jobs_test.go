@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -334,5 +335,57 @@ func TestJobsPageNeedsStore(t *testing.T) {
 		if resp.StatusCode != 500 {
 			t.Errorf("%s without store: status %d, want 500", path, resp.StatusCode)
 		}
+	}
+}
+
+// TestJobsSearchSortAndFlags exercises the Phase 4 leftover: substring search,
+// score sorting and the per-user Seen flag round trip through the UI.
+func TestJobsSearchSortAndFlags(t *testing.T) {
+	f := setupJobs(t)
+	c := f.http.Client()
+	ctx := context.Background()
+	id, err := f.store.AddSource(ctx, "greenhouse-acme", "greenhouse", "acme")
+	if err != nil {
+		t.Fatalf("seed source: %v", err)
+	}
+	low := store.Job{SourceID: id, Title: "Junior Designer", Company: "Beta", URL: "https://x.test/low"}
+	high := store.Job{SourceID: id, Title: "Senior Rust Engineer", Company: "Alpha", URL: "https://x.test/high"}
+	if _, err := f.store.UpsertJobs(ctx, []store.Job{low, high}); err != nil {
+		t.Fatalf("seed jobs: %v", err)
+	}
+	if err := f.store.SaveVerdicts(ctx, map[string]store.Verdict{
+		store.Fingerprint(low):  {Result: store.Accepted, Reasons: []string{"ok"}, Score: 0},
+		store.Fingerprint(high): {Result: store.Accepted, Reasons: []string{"ok"}, Score: 9},
+	}); err != nil {
+		t.Fatalf("seed verdicts: %v", err)
+	}
+
+	code, body := getJobs(t, c, f.http.URL+"/jobs?q=rust")
+	if code != 200 || !strings.Contains(body, "Senior Rust Engineer") || strings.Contains(body, "Junior Designer") {
+		t.Fatalf("search q=rust code=%d body=%.300s", code, body)
+	}
+	code, body = getJobs(t, c, f.http.URL+"/jobs?sort=score")
+	if code != 200 {
+		t.Fatalf("sort status = %d", code)
+	}
+	if strings.Index(body, "Senior Rust Engineer") > strings.Index(body, "Junior Designer") {
+		t.Errorf("score sort did not put the high-score job first")
+	}
+
+	fp := store.Fingerprint(high)
+	code, body = postJobs(t, c, f.http.URL+"/jobs/flag", "fingerprint="+url.QueryEscape(fp)+"&state=applied")
+	if code != 200 || !strings.Contains(body, "marked job applied") {
+		t.Fatalf("flag code=%d body=%.200s", code, body)
+	}
+	flags, err := f.store.ListOwnerFlags(ctx, store.OwnerImplied)
+	if err != nil || flags[fp] != store.OwnerApplied {
+		t.Fatalf("flags = %v, err = %v", flags, err)
+	}
+	_, body = getJobs(t, c, f.http.URL+"/jobs")
+	if !strings.Contains(body, "value=\"applied\" selected") {
+		t.Errorf("flag not reflected in rendered page")
+	}
+	if code, _ := postJobs(t, c, f.http.URL+"/jobs/flag", "fingerprint="+url.QueryEscape(fp)+"&state=weird"); code != 400 {
+		t.Errorf("junk flag status = %d, want 400", code)
 	}
 }

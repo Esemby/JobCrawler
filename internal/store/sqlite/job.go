@@ -68,9 +68,12 @@ func (s *Store) ListJobs(ctx context.Context, state string) ([]store.Job, error)
 	q := `SELECT j.id, j.fingerprint, j.title, COALESCE(j.company,''), j.url,
 	                 COALESCE(j.location,''), COALESCE(j.published_at,''),
 	                 COALESCE(j.first_seen,''), COALESCE(j.last_seen,''), j.state, j.source_id,
-	                 COALESCE(src.name, '')
-	          FROM jobs j LEFT JOIN job_sources src ON src.id = j.source_id`
-	var args []any
+	                 COALESCE(src.name, ''), COALESCE(fl.state, 'new')
+	          FROM jobs j
+	          LEFT JOIN job_sources src ON src.id = j.source_id
+	          LEFT JOIN job_owner_flags fl
+	                 ON fl.fingerprint = j.fingerprint AND fl.owner = ?`
+	args := []any{store.OwnerImplied}
 	if state != "" && state != "*" {
 		q += ` WHERE j.state = ?`
 		args = append(args, state)
@@ -92,7 +95,7 @@ func collectJobs(rows *sql.Rows) ([]store.Job, error) {
 		var j store.Job
 		if err := rows.Scan(&j.SourceID, &j.Fingerprint, &j.Title, &j.Company,
 			&j.URL, &j.Location, &j.PublishedAt, &j.FirstSeen, &j.LastSeen,
-			&j.State, &j.SourceID, &j.SourceName); err != nil {
+			&j.State, &j.SourceID, &j.SourceName, &j.OwnerState); err != nil {
 			return nil, fmt.Errorf("scan job: %w", err)
 		}
 		out = append(out, j)

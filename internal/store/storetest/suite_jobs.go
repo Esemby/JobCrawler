@@ -24,6 +24,8 @@ func runJobs(t *testing.T, open func(t *testing.T) store.Store) {
 		{"list filters by state", listFiltersByState},
 		{"mark state rejects junk", markStateRejectsJunk},
 		{"empty title rejected", emptyTitleRejected},
+		{"per-user seen flags roundtrip", ownerFlagsRoundtrip},
+		{"seen flag junk rejected", ownerFlagJunkRejected},
 		{"save and list verdicts", saveAndListVerdicts},
 		{"verdict upsert overwrites", verdictUpsertOverwrites},
 		{"verdict junk result rejected", verdictJunkResultRejected},
@@ -157,6 +159,59 @@ func emptyTitleRejected(t *testing.T, s store.Store) {
 	_, err := s.UpsertJobs(ctx, []store.Job{{URL: "https://x.test/x"}})
 	if err == nil {
 		t.Errorf("empty title accepted")
+	}
+}
+
+func ownerFlagsRoundtrip(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	id, err := s.AddSource(ctx, "greenhouse-flags", "greenhouse", "flags")
+	if err != nil {
+		t.Fatalf("AddSource: %v", err)
+	}
+	j := store.Job{SourceID: id, Title: "Flag role", URL: "https://x.test/flag"}
+	if _, err := s.UpsertJobs(ctx, []store.Job{j}); err != nil {
+		t.Fatalf("UpsertJobs: %v", err)
+	}
+	fp := store.Fingerprint(j)
+	jobs, _ := s.ListJobs(ctx, "*")
+	if len(jobs) != 1 || jobs[0].OwnerState != store.OwnerNew {
+		t.Fatalf("unflagged job owner state = %+v, want new", jobs)
+	}
+	if err := s.SetOwnerFlag(ctx, store.OwnerImplied, fp, store.OwnerApplied); err != nil {
+		t.Fatalf("SetOwnerFlag: %v", err)
+	}
+	got, err := s.ListOwnerFlags(ctx, store.OwnerImplied)
+	if err != nil || got[fp] != store.OwnerApplied {
+		t.Fatalf("flags = %v, err = %v, want applied", got, err)
+	}
+	jobs, _ = s.ListJobs(ctx, "*")
+	if jobs[0].OwnerState != store.OwnerApplied {
+		t.Errorf("ListJobs owner state = %q, want applied", jobs[0].OwnerState)
+	}
+	// A different owner never sees the first owner's flag (ADR-0004).
+	if err := s.SetOwnerFlag(ctx, "friend", fp, store.OwnerHidden); err != nil {
+		t.Fatalf("SetOwnerFlag(friend): %v", err)
+	}
+	other, _ := s.ListOwnerFlags(ctx, "friend")
+	if other[fp] != store.OwnerHidden || got[fp] != store.OwnerApplied {
+		t.Errorf("owner flags leaked: owner=%v friend=%v", got, other)
+	}
+	if err := s.SetOwnerFlag(ctx, store.OwnerImplied, fp, store.OwnerSeen); err != nil {
+		t.Fatalf("SetOwnerFlag overwrite: %v", err)
+	}
+	got, _ = s.ListOwnerFlags(ctx, store.OwnerImplied)
+	if got[fp] != store.OwnerSeen {
+		t.Errorf("overwrite did not stick: %v", got)
+	}
+}
+
+func ownerFlagJunkRejected(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	if err := s.SetOwnerFlag(ctx, store.OwnerImplied, "fp", "weird"); err == nil {
+		t.Error("junk owner state accepted")
+	}
+	if err := s.SetOwnerFlag(ctx, "", "fp", store.OwnerNew); err == nil {
+		t.Error("empty owner accepted")
 	}
 }
 

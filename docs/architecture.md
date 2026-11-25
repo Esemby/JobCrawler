@@ -67,6 +67,9 @@ Forbidden: `filter -> crawler`, any import of `internal/web` from non-web packag
 the first schema revision, even though Phase 1 ships with one implied user. The
 owner plans multi-user (friends) later; retrofitting identity onto shared flags
 would be expensive. Jobs themselves stay shared; only the flags are per user.
+Migration 0005 implements this as `job_owner_flags (owner, fingerprint, state)`
+with one implied owner until Phase 8; the Jobs page exposes the four values
+through `POST /jobs/flag` and filters/sorts via `GET /jobs?q=&sort=score`.
 
 ## Storage (ADR-0002, pre-decided)
 

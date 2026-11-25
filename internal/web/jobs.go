@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/Esemby/JobCrawler/internal/config"
@@ -22,12 +23,14 @@ var jobsTpl = template.Must(template.ParseFS(embedded, "templates/jobs.html"))
 // jobRow is one listing row for the Jobs page.
 type jobRow struct {
 	Title, Company, Location, Source, State string
-	Link                                    string
+	Link, Fingerprint                       string
 	FirstSeen, LastSeen                     string
 	// Verdict/Why/Score come from the stage 1+2 tables (empty = not evaluated).
 	Verdict string
 	Why     string
 	Score   int
+	// OwnerState is the per-user Seen flag (migration 0005, ADR-0004).
+	OwnerState string
 }
 
 // srcRow is one configured source row for the form table.
@@ -40,6 +43,8 @@ type jobsPage struct {
 	Jobs    []jobRow
 	Sources []srcRow
 	Flash   string
+	Query   string
+	Sort    string
 }
 
 // jobsHandler lists every stored job (state badge included) plus the source
@@ -50,21 +55,25 @@ func (s *Server) jobsHandler() http.Handler {
 			http.Error(w, "no store configured", http.StatusInternalServerError)
 			return
 		}
-		jobs, srcs, err := s.jobsPageData(r.Context())
+		q := r.URL.Query().Get("q")
+		sortBy := r.URL.Query().Get("sort")
+		jobs, srcs, err := s.jobsPageData(r.Context(), q, sortBy)
 		if err != nil {
 			http.Error(w, "load jobs: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		page := jobsPage{Jobs: jobs, Sources: srcs, Flash: flashQuery(r)}
+		page := jobsPage{Jobs: jobs, Sources: srcs, Flash: flashQuery(r), Query: q, Sort: sortBy}
 		if err := jobsTpl.ExecuteTemplate(w, "jobs", page); err != nil {
 			http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
 		}
 	})
 }
 
-// jobsPageData loads both lists plus the verdict map (stage-1 results).
-func (s *Server) jobsPageData(ctx context.Context) ([]jobRow, []srcRow, error) {
+// jobsPageData loads both lists plus verdicts (stage 1+2) and owner flags.
+// q is a case-insensitive substring filter; sort="score" ranks by descending
+// score, everything else keeps the store's newest-first order.
+func (s *Server) jobsPageData(ctx context.Context, q, sortBy string) ([]jobRow, []srcRow, error) {
 	jobs, err := s.deps.Store.ListJobs(ctx, "*")
 	if err != nil {
 		return nil, nil, err
@@ -77,6 +86,10 @@ func (s *Server) jobsPageData(ctx context.Context) ([]jobRow, []srcRow, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	flags, err := s.deps.Store.ListOwnerFlags(ctx, store.OwnerImplied)
+	if err != nil {
+		return nil, nil, err
+	}
 	jobRows := make([]jobRow, 0, len(jobs))
 	for _, j := range jobs {
 		state := j.State
@@ -85,7 +98,7 @@ func (s *Server) jobsPageData(ctx context.Context) ([]jobRow, []srcRow, error) {
 		}
 		row := jobRow{
 			Title: j.Title, Company: j.Company, Location: j.Location,
-			Source: j.SourceName, State: state, Link: j.URL,
+			Source: j.SourceName, State: state, Link: j.URL, Fingerprint: j.Fingerprint,
 			FirstSeen: j.FirstSeen, LastSeen: j.LastSeen,
 		}
 		if v, ok := verdicts[j.Fingerprint]; ok {
@@ -96,7 +109,26 @@ func (s *Server) jobsPageData(ctx context.Context) ([]jobRow, []srcRow, error) {
 				row.Why += " ‖ score: " + strings.Join(v.ScoreReasons, "; ")
 			}
 		}
+		ownerState := j.OwnerState
+		if ownerState == "" {
+			ownerState = flags[j.Fingerprint]
+		}
+		if ownerState == "" {
+			ownerState = store.OwnerNew
+		}
+		row.OwnerState = ownerState
+		if q != "" && !matchesJobQuery(row, q) {
+			continue
+		}
 		jobRows = append(jobRows, row)
+	}
+	if sortBy == "score" {
+		sort.SliceStable(jobRows, func(i, k int) bool {
+			if jobRows[i].Score != jobRows[k].Score {
+				return jobRows[i].Score > jobRows[k].Score
+			}
+			return jobRows[i].LastSeen > jobRows[k].LastSeen
+		})
 	}
 	srcRows := make([]srcRow, 0, len(sources))
 	for _, so := range sources {
@@ -105,6 +137,45 @@ func (s *Server) jobsPageData(ctx context.Context) ([]jobRow, []srcRow, error) {
 		})
 	}
 	return jobRows, srcRows, nil
+}
+
+// matchesJobQuery is a case-insensitive substring match over the columns a
+// human scans when looking for a job. No regex: the UI is a plain filter.
+func matchesJobQuery(row jobRow, q string) bool {
+	needle := strings.ToLower(q)
+	for _, field := range []string{row.Title, row.Company, row.Location, row.Source} {
+		if strings.Contains(strings.ToLower(field), needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// flagJobHandler writes one per-user Seen flag (ADR-0004). Only the four
+// documented values are accepted; junk never reaches the store.
+func (s *Server) flagJobHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.deps.Store == nil {
+			http.Error(w, "no store configured", http.StatusInternalServerError)
+			return
+		}
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "bad form: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		fingerprint := strings.TrimSpace(r.PostFormValue("fingerprint"))
+		state := strings.TrimSpace(r.PostFormValue("state"))
+		if fingerprint == "" || !store.ValidOwnerState(state) {
+			http.Error(w, "invalid flag: fingerprint required; state must be new, seen, applied or hidden",
+				http.StatusBadRequest)
+			return
+		}
+		if err := s.deps.Store.SetOwnerFlag(r.Context(), store.OwnerImplied, fingerprint, state); err != nil {
+			http.Error(w, "flag failed: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.redirect(w, r, "/jobs", "marked job "+state)
+	})
 }
 
 // sourceNameRx keeps source names boring: lowercase + dashes, short. They

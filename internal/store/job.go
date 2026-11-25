@@ -20,6 +20,9 @@ type Job struct {
 	FirstSeen   string
 	LastSeen    string
 	State       string
+	// OwnerState is this owner's Seen flag; empty means the stored default
+	// 'new' (migration 0005). It is per-user, never part of the job itself.
+	OwnerState string
 }
 
 // Source is one configured crawler input (docs/sources.md register).
@@ -37,6 +40,27 @@ const (
 	Accepted = "accepted"
 	Rejected = "rejected"
 )
+
+// Seen flags are per-user rows (ADR-0004, migration 0005). OwnerImplied is the
+// single implied user until Phase 8 adds accounts; the schema is already keyed
+// by owner so no retrofit is needed then.
+const (
+	OwnerImplied = "owner"
+	OwnerNew     = "new"
+	OwnerSeen    = "seen"
+	OwnerApplied = "applied"
+	OwnerHidden  = "hidden"
+)
+
+// ValidOwnerState reports whether s is one of the four Seen flag values.
+// Both the store and the web layer validate before writing (docs/glossary.md).
+func ValidOwnerState(s string) bool {
+	switch s {
+	case OwnerNew, OwnerSeen, OwnerApplied, OwnerHidden:
+		return true
+	}
+	return false
+}
 
 // Verdict is the stage-2 filter result stored per fingerprint
 // (docs/glossary.md: Verdict, Reason). Reasons is the human-readable chain;
