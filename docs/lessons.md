@@ -64,3 +64,8 @@ Rules: one lesson = one insight + one rule. If a lesson needs context, link the 
   for `source trust x (+7)` failed although the page rendered correctly. Rule:
   assert on escaped-stable substrings (`source trust x`), not punctuation-heavy
   literals in rendered HTML.
+- 2026-12-01 — This machine's global `~/.gitconfig` rewrites
+  `git@github.com:` to `https://github.com/` (`url.*.insteadOf`), so pushing an
+  SSH remote fails with "could not read Username". Rule: push with
+  `git push ssh://git@github.com/Esemby/JobCrawler.git main`; the `ssh://` URL
+  does not match the rewrite. SSH auth itself works.
