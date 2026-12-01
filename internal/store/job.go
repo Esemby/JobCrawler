@@ -9,13 +9,18 @@ import (
 // and web (docs/glossary.md). Timestamps are RFC3339 strings so both engines
 // store them identically. State: 'active' or 'disappeared'; empty means active.
 type Job struct {
-	SourceID    int64
-	SourceName  string
-	Title       string
-	Company     string
-	Location    string
-	URL         string
+	SourceID   int64
+	SourceName string
+	Title      string
+	Company    string
+	Location   string
+	URL        string
+	// PublishedAt is the source's first_published timestamp (the recency
+	// input); UpdatedAt is the source's own last-edit timestamp, kept as
+	// metadata so a re-edited old job does not look new. Neither is the
+	// crawler's LastSeen.
 	PublishedAt string
+	UpdatedAt   string
 	Fingerprint string
 	FirstSeen   string
 	LastSeen    string

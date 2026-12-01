@@ -47,5 +47,9 @@ the reason — a documented "no" prevents repeated relitigating.
 - UA: build-time constant (`crawler.DefaultUA`) — contact channel is the
   public repo's issue tracker (owner decision 1.3, 2026-11-09). Reminder on
   record: GitHub relays NO mail to noreply-style addresses.
+- Greenhouse timestamps: `first_published` becomes `published_at` (the recency
+  input, owner decision 2026-12-01 in ticket #41); `updated_at` is stored as
+  metadata so a re-edited old job does not look new. A board that omits
+  `first_published` falls back to `updated_at` for freshness.
 - To do with later phases: conditional GET (ETag/If-Modified-Since), error
   back-off, crawl.user_agent as a runtime setting, a scheduler.

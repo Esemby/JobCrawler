@@ -43,7 +43,9 @@ func (s *Store) upsertJob(ctx context.Context, j store.Job, fp, now string) (int
 	}
 	if exists > 0 {
 		_, err = s.db.ExecContext(ctx,
-			`UPDATE jobs SET last_seen = ?, state = 'active' WHERE fingerprint = ?`, now, fp)
+			`UPDATE jobs SET last_seen = ?, state = 'active',
+			        updated_at = CASE WHEN ? = '' THEN updated_at ELSE ? END
+			 WHERE fingerprint = ?`, now, j.UpdatedAt, j.UpdatedAt, fp)
 		if err != nil {
 			return 0, fmt.Errorf("touch existing: %w", err)
 		}
@@ -51,10 +53,10 @@ func (s *Store) upsertJob(ctx context.Context, j store.Job, fp, now string) (int
 	}
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO jobs
-			(fingerprint, source_id, title, company, url, location, published_at, first_seen, last_seen, state)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+			(fingerprint, source_id, title, company, url, location, published_at, updated_at, first_seen, last_seen, state)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
 		fp, j.SourceID, j.Title, j.Company, j.URL, j.Location,
-		j.PublishedAt, now, now)
+		j.PublishedAt, j.UpdatedAt, now, now)
 	if err != nil {
 		return 0, fmt.Errorf("insert: %w", err)
 	}
@@ -66,7 +68,7 @@ func (s *Store) upsertJob(ctx context.Context, j store.Job, fp, now string) (int
 // from job_sources when the row still exists.
 func (s *Store) ListJobs(ctx context.Context, state string) ([]store.Job, error) {
 	q := `SELECT j.id, j.fingerprint, j.title, COALESCE(j.company,''), j.url,
-	                 COALESCE(j.location,''), COALESCE(j.published_at,''),
+	                 COALESCE(j.location,''), COALESCE(j.published_at,''), COALESCE(j.updated_at,''),
 	                 COALESCE(j.first_seen,''), COALESCE(j.last_seen,''), j.state, j.source_id,
 	                 COALESCE(src.name, ''), COALESCE(fl.state, 'new')
 	          FROM jobs j
@@ -94,7 +96,7 @@ func collectJobs(rows *sql.Rows) ([]store.Job, error) {
 	for rows.Next() {
 		var j store.Job
 		if err := rows.Scan(&j.SourceID, &j.Fingerprint, &j.Title, &j.Company,
-			&j.URL, &j.Location, &j.PublishedAt, &j.FirstSeen, &j.LastSeen,
+			&j.URL, &j.Location, &j.PublishedAt, &j.UpdatedAt, &j.FirstSeen, &j.LastSeen,
 			&j.State, &j.SourceID, &j.SourceName, &j.OwnerState); err != nil {
 			return nil, fmt.Errorf("scan job: %w", err)
 		}

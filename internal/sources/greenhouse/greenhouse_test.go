@@ -86,6 +86,21 @@ func TestToJobs(t *testing.T) {
 		j.Title == "" || j.URL == "" || j.Location == "" {
 		t.Errorf("first mapped job incomplete: %+v", j)
 	}
+	// Recency uses first_published; updated_at is metadata only (ticket #41).
+	if j.PublishedAt != "2023-03-27T15:05:32-04:00" {
+		t.Errorf("PublishedAt = %q, want first_published", j.PublishedAt)
+	}
+	if j.UpdatedAt != "2026-11-02T15:08:57-05:00" {
+		t.Errorf("UpdatedAt = %q, want the source updated_at", j.UpdatedAt)
+	}
+	fallback := ToJobs(Layout{Jobs: []item{{
+		Title: "No first_published", AbsoluteURL: "https://x.test/a",
+		UpdatedAt: "2026-11-02T15:08:57-05:00",
+	}}}, 1, "Acme")
+	if fallback[0].PublishedAt != "2026-11-02T15:08:57-05:00" {
+		t.Errorf("missing first_published must fall back to updated_at, got %q",
+			fallback[0].PublishedAt)
+	}
 	fp := store.Fingerprint(j)
 	if !strings.Contains(fp, "propublica") {
 		t.Errorf("fingerprint %q missing normalized company", fp)

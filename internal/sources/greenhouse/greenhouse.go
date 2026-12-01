@@ -20,12 +20,13 @@ type Layout struct {
 }
 
 type item struct {
-	ID           int64  `json:"id"`
-	Title        string `json:"title"`
-	UpdatedAt    string `json:"updated_at"`
-	AbsoluteURL  string `json:"absolute_url"`
-	Language     string `json:"language"`
-	LocationHint struct {
+	ID             int64  `json:"id"`
+	Title          string `json:"title"`
+	FirstPublished string `json:"first_published"`
+	UpdatedAt      string `json:"updated_at"`
+	AbsoluteURL    string `json:"absolute_url"`
+	Language       string `json:"language"`
+	LocationHint   struct {
 		Name string `json:"name"`
 	} `json:"location"`
 }
@@ -63,16 +64,24 @@ func Endpoint(boardToken string) string {
 // ToJobs maps a validated layout into store.Job records for the given source
 // id. Company is passed by the caller (a board token does not name the legal
 // company, see docs/sources.md); at crawl time it defaults to the token.
+// PublishedAt is first_published (recency input, owner decision 2026-12-01);
+// updated_at is kept as metadata only. When a board omits first_published,
+// updated_at is the honest fallback for freshness.
 func ToJobs(l Layout, sourceID int64, company string) []store.Job {
 	out := make([]store.Job, 0, len(l.Jobs))
 	for _, it := range l.Jobs {
+		published := strings.TrimSpace(it.FirstPublished)
+		if published == "" {
+			published = strings.TrimSpace(it.UpdatedAt)
+		}
 		out = append(out, store.Job{
 			SourceID:    sourceID,
 			Title:       strings.TrimSpace(it.Title),
 			Company:     company,
 			Location:    strings.TrimSpace(it.LocationHint.Name),
 			URL:         strings.TrimSpace(it.AbsoluteURL),
-			PublishedAt: it.UpdatedAt,
+			PublishedAt: published,
+			UpdatedAt:   strings.TrimSpace(it.UpdatedAt),
 		})
 	}
 	return out

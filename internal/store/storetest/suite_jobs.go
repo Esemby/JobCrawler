@@ -20,6 +20,7 @@ func runJobs(t *testing.T, open func(t *testing.T) store.Store) {
 		{"duplicate source errors", duplicateSourceErrors},
 		{"toggle source", toggleSource},
 		{"upsert inserts then dedupes", upsertThenDedupe},
+		{"source timestamps roundtrip", sourceTimestampsRoundtrip},
 		{"fingerprint stable despite querystring", fingerprintStableSURL},
 		{"list filters by state", listFiltersByState},
 		{"mark state rejects junk", markStateRejectsJunk},
@@ -96,6 +97,35 @@ func upsertThenDedupe(t *testing.T, s store.Store) {
 	}
 	if n1 != 1 || n2 != 0 {
 		t.Errorf("inserted = %d then %d, want 1 then 0", n1, n2)
+	}
+}
+
+func sourceTimestampsRoundtrip(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	id, _ := s.AddSource(ctx, "greenhouse-acme", "greenhouse", "acme")
+	j := store.Job{SourceID: id, Title: "Backend Engineer", URL: "https://x.test/a",
+		PublishedAt: "2023-03-27T15:05:32-04:00",
+		UpdatedAt:   "2026-11-02T15:08:57-05:00"}
+	if _, err := s.UpsertJobs(ctx, []store.Job{j}); err != nil {
+		t.Fatalf("UpsertJobs: %v", err)
+	}
+	jobs, err := s.ListJobs(ctx, "")
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("ListJobs = %d jobs, err %v", len(jobs), err)
+	}
+	if jobs[0].PublishedAt != j.PublishedAt || jobs[0].UpdatedAt != j.UpdatedAt {
+		t.Fatalf("timestamps = %q / %q, want %q / %q",
+			jobs[0].PublishedAt, jobs[0].UpdatedAt, j.PublishedAt, j.UpdatedAt)
+	}
+	// Re-crawl refreshes the source edit time but never the publish time.
+	j.UpdatedAt = "2026-11-30T09:00:00-05:00"
+	if _, err := s.UpsertJobs(ctx, []store.Job{j}); err != nil {
+		t.Fatalf("UpsertJobs refresh: %v", err)
+	}
+	jobs, _ = s.ListJobs(ctx, "")
+	if jobs[0].UpdatedAt != j.UpdatedAt || jobs[0].PublishedAt != j.PublishedAt {
+		t.Errorf("refresh = %q / %q, want %q / %q", jobs[0].PublishedAt,
+			jobs[0].UpdatedAt, j.PublishedAt, j.UpdatedAt)
 	}
 }
 
