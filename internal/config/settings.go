@@ -58,6 +58,18 @@ func Registered() []Setting {
 			Key: "filter.tag_weights", Type: "string", Default: "", Restart: false,
 			Help: "Weighted interest tags: specs 'name@weight=kw1|kw2', comma-separated, weight 1-99. Adds an informational score per job (stage 2, no cutoff). Applies live.",
 		},
+		{
+			Key: "filter.recency_days", Type: "int", Default: "30", Restart: false,
+			Help: "Recency window in days, 1-365. Jobs older than this earn no recency points. Applies live.",
+		},
+		{
+			Key: "filter.recency_weight", Type: "int", Default: "5", Restart: false,
+			Help: "Maximum recency points for a job seen today, 0-99; decays linearly to 0 at the window edge. 0 disables recency scoring. Applies live.",
+		},
+		{
+			Key: "filter.source_trust", Type: "string", Default: "", Restart: false,
+			Help: "Per-source trust bonus: specs 'name@weight' (weight 1-99), comma-separated; name matches a configured source. Applies live.",
+		},
 	}
 }
 
@@ -108,6 +120,18 @@ func ValidateSetting(key, value string) error {
 		return validateFilterList("filter.must_haves", value)
 	case "filter.tag_weights":
 		return validateFilterList("filter.tag_weights", value)
+	case "filter.recency_days":
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > 365 {
+			return fmt.Errorf("filter.recency_days %q: must be an integer from 1 to 365", value)
+		}
+	case "filter.recency_weight":
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 0 || n > 99 {
+			return fmt.Errorf("filter.recency_weight %q: must be an integer from 0 to 99", value)
+		}
+	case "filter.source_trust":
+		return validateFilterList("filter.source_trust", value)
 	default:
 		return fmt.Errorf("unknown setting key %q", key)
 	}

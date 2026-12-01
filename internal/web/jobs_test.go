@@ -291,8 +291,15 @@ func TestCrawlRunScoresTags(t *testing.T) {
 		t.Fatalf("seed source: %v", err)
 	}
 	// The fixture is full of "Remote, United States": weight 4 for remote.
-	if err := f.store.SetSetting(ctx, "filter.tag_weights", "remote@4=remote"); err != nil {
-		t.Fatalf("SetSetting: %v", err)
+	// Recency is disabled so the assertion does not depend on the wall clock.
+	for key, value := range map[string]string{
+		"filter.tag_weights":    "remote@4=remote",
+		"filter.recency_weight": "0",
+		"filter.source_trust":   "greenhouse-test@7",
+	} {
+		if err := f.store.SetSetting(ctx, key, value); err != nil {
+			t.Fatalf("SetSetting %s: %v", key, err)
+		}
 	}
 
 	code, body := postJobs(t, c, f.http.URL+"/crawl/run", "")
@@ -303,8 +310,13 @@ func TestCrawlRunScoresTags(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("page status %d", code)
 	}
-	if strings.Count(body, ">score 4<") != 3 {
-		t.Errorf("expected three 'score 4' badges (3 remote jobs), body: %.400s", body)
+	// Three remote jobs: tag 4 + source trust 7 = 11.
+	if strings.Count(body, ">score 11<") != 3 {
+		t.Errorf("expected three 'score 11' badges (3 remote jobs), body: %.400s", body)
+	}
+	// The one non-remote job keeps only the source-trust points.
+	if strings.Count(body, ">score 7<") != 1 {
+		t.Errorf("expected one 'score 7' badge (non-remote job), body: %.400s", body)
 	}
 	if !strings.Contains(body, "tag remote matched") {
 		t.Errorf("breakdown text missing")
@@ -312,9 +324,12 @@ func TestCrawlRunScoresTags(t *testing.T) {
 	if !strings.Contains(body, "(weight 4)") {
 		t.Errorf("weight text missing")
 	}
+	if !strings.Contains(body, "source trust greenhouse-test") {
+		t.Errorf("source-trust breakdown text missing, body: %.3000s", body)
+	}
 	// No threshold was configured: nothing new is rejected by score alone.
 	if strings.Contains(body, `>score 0<`) {
-		t.Errorf("new-york job must have score badge suppressed at 0")
+		t.Errorf("score badge must stay suppressed at 0")
 	}
 }
 

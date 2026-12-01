@@ -24,6 +24,8 @@ A task is not done until `make check` passes. That is the definition of green.
   deleting the test. Deleting a test needs a written reason in the commit message.
 - Store tests are written once, against the `Store` interface, and run for every
   backend (SQLite now, MariaDB in Phase 6) using a constructor seam.
+- Time-dependent code takes the timestamp as a parameter; tests pass a fixed
+  `time.Date(...)`, never the wall clock. Wall-clock assertions rot silently.
 
 ## Fixture conventions
 

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Esemby/JobCrawler/internal/config"
 	"github.com/Esemby/JobCrawler/internal/crawler"
@@ -291,12 +292,12 @@ func (s *Server) evaluateVerdicts(ctx context.Context) (int, int, error) {
 	}
 	effective := config.Effective(overrides)
 	cfg := filter.ConfigFromSettings(effective)
-	tags := filter.TagRules(effective["filter.tag_weights"])
+	scoring := filter.ScoringFromSettings(effective)
 	jobs, err := s.deps.Store.ListJobs(ctx, "active")
 	if err != nil {
 		return 0, 0, err
 	}
-	verdicts := filter.EvaluateAll(jobs, cfg, tags)
+	verdicts := filter.EvaluateAll(jobs, cfg, scoring, time.Now().UTC())
 	rej, acc := 0, 0
 	for _, v := range verdicts {
 		if v.Result == store.Rejected {

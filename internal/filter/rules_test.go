@@ -2,6 +2,7 @@ package filter
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Esemby/JobCrawler/internal/store"
 )
@@ -130,8 +131,8 @@ func TestEvaluateAll(t *testing.T) {
 		{Title: "B", Company: "acme", Fingerprint: "fb"},
 	}
 	cfg := Config{BlacklistCompanies: []string{"acme"}}
-	tags := TagRules("rust@5=rust")
-	out := EvaluateAll(jobs, cfg, tags)
+	scoring := Scoring{Tags: TagRules("rust@5=rust")}
+	out := EvaluateAll(jobs, cfg, scoring, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
 	if len(out) != 2 {
 		t.Fatalf("map size = %d, want 2", len(out))
 	}

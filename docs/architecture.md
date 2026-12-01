@@ -71,6 +71,16 @@ Migration 0005 implements this as `job_owner_flags (owner, fingerprint, state)`
 with one implied owner until Phase 8; the Jobs page exposes the four values
 through `POST /jobs/flag` and filters/sorts via `GET /jobs?q=&sort=score`.
 
+## Stage 2 scoring is pure and setting-driven
+
+`filter.ScoreJob(job, now, Scoring)` adds three components in a fixed order —
+weighted tags, recency, source trust — and returns the score plus one
+human-readable line per component. Every number comes from runtime settings
+(`filter.tag_weights`, `filter.recency_days`, `filter.recency_weight`,
+`filter.source_trust`); there are no scoring constants. `now` is a parameter
+and the web layer passes `time.Now().UTC()`, so the package stays pure and tests
+can pin the clock. The score is informational in v1: no cutoff rejects a job.
+
 ## Storage (ADR-0002, pre-decided)
 
 Default engine is local SQLite (WAL), so the Heart survives VPN/MariaDB outages.

@@ -23,6 +23,15 @@ func TestValidateSetting(t *testing.T) {
 		{"concurrency too high", "crawl.concurrency", "9", "1 to 8"},
 		{"concurrency too low", "crawl.concurrency", "0", "1 to 8"},
 		{"concurrency not numeric", "crawl.concurrency", "many", "1 to 8"},
+		{"recency days accept", "filter.recency_days", "90", ""},
+		{"recency days too high", "filter.recency_days", "366", "1 to 365"},
+		{"recency days too low", "filter.recency_days", "0", "1 to 365"},
+		{"recency days not numeric", "filter.recency_days", "month", "1 to 365"},
+		{"recency weight accept", "filter.recency_weight", "0", ""},
+		{"recency weight too high", "filter.recency_weight", "100", "0 to 99"},
+		{"recency weight negative", "filter.recency_weight", "-1", "0 to 99"},
+		{"source trust accept", "filter.source_trust", "propublica@4, boards@2", ""},
+		{"source trust too long", "filter.source_trust", strings.Repeat("x", 2001), "at most 2000"},
 		{"filter list accept", "filter.no_gos", "unpaid, unpaid internship", ""},
 		{"filter list empty accept", "filter.must_haves", "", ""},
 		{"filter list too long", "filter.blacklist_companies", strings.Repeat("x", 2001), "at most 2000"},
@@ -58,6 +67,13 @@ func TestEffectiveMergesDefaults(t *testing.T) {
 	}
 	if got["crawl.concurrency"] != "2" {
 		t.Errorf("default crawl.concurrency = %q, want \"2\"", got["crawl.concurrency"])
+	}
+	if got["filter.recency_days"] != "30" || got["filter.recency_weight"] != "5" {
+		t.Errorf("recency defaults = %q/%q, want 30/5",
+			got["filter.recency_days"], got["filter.recency_weight"])
+	}
+	if got["filter.source_trust"] != "" {
+		t.Errorf("default filter.source_trust = %q, want empty", got["filter.source_trust"])
 	}
 }
 

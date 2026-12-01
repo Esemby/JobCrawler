@@ -57,3 +57,10 @@ Rules: one lesson = one insight + one rule. If a lesson needs context, link the 
 - 2026-11-25 — The new store-contract test inserted a job without a source and
   hit the jobs.source_id foreign key. Rule: seed one source via AddSource in
   every job fixture before UpsertJobs, even when the test is about flags.
+- 2026-12-01 — `haystack := haystack(j)` compiles (a short variable's scope starts
+  after the statement) but shadows the helper and reads as recursion. Rule: name
+  a haystack helper after the domain noun (`jobHaystack`), never after a local.
+- 2026-12-01 — `html/template` escapes `+` as `&#43;` in text, so a test looking
+  for `source trust x (+7)` failed although the page rendered correctly. Rule:
+  assert on escaped-stable substrings (`source trust x`), not punctuation-heavy
+  literals in rendered HTML.

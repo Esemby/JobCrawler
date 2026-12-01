@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Esemby/JobCrawler/internal/store"
 )
@@ -72,10 +73,7 @@ func Evaluate(j store.Job, cfg Config) Verdict {
 	// Haystack: the fields we have today, lowercased once. Matching is
 	// substring-based; "exact and pattern" from the brief is approximated by
 	// substring for v1 and stays explainable either way.
-	haystack := strings.ToLower(strings.Join([]string{
-		strings.TrimSpace(j.Title), strings.TrimSpace(j.Company),
-		strings.TrimSpace(j.Location),
-	}, " "))
+	haystack := jobHaystack(j)
 
 	for _, kw := range cfg.BlacklistCompanies {
 		if kw != "" && strings.Contains(haystack, kw) {
@@ -100,6 +98,15 @@ func Evaluate(j store.Job, cfg Config) Verdict {
 		return Verdict{Result: Rejected, Reasons: reasons}
 	}
 	return Verdict{Result: Accepted, Reasons: []string{"passed stage 1 (no rule fired)"}}
+}
+
+// jobHaystack is the lowercased, space-joined text all stage 1+2 matchers
+// scan. One definition keeps the rules and the scorer from drifting apart.
+func jobHaystack(j store.Job) string {
+	return strings.ToLower(strings.Join([]string{
+		strings.TrimSpace(j.Title), strings.TrimSpace(j.Company),
+		strings.TrimSpace(j.Location),
+	}, " "))
 }
 
 // mustEntryMatch: an entry is either a plain keyword or an OR group
@@ -195,16 +202,13 @@ func firstMatch(kws []string, haystack string) string {
 }
 
 // EvaluateAll maps jobs to verdicts, keyed by fingerprint, including the
-// stage-2 tag score. It never writes.
-func EvaluateAll(jobs []store.Job, cfg Config, tags []TagRule) map[string]store.Verdict {
+// stage-2 score (tags + recency + source trust). now is injected so the
+// package stays pure; the caller decides what "today" means. It never writes.
+func EvaluateAll(jobs []store.Job, cfg Config, scoring Scoring, now time.Time) map[string]store.Verdict {
 	out := make(map[string]store.Verdict, len(jobs))
 	for _, j := range jobs {
 		v := Evaluate(j, cfg)
-		haystack := strings.ToLower(strings.Join([]string{
-			strings.TrimSpace(j.Title), strings.TrimSpace(j.Company),
-			strings.TrimSpace(j.Location),
-		}, " "))
-		score, breakdown := ScoreTagRules(haystack, tags)
+		score, breakdown := ScoreJob(j, now, scoring)
 		out[j.Fingerprint] = store.Verdict{
 			Fingerprint:  j.Fingerprint,
 			Result:       v.Result,
