@@ -5,50 +5,54 @@ No history here. Newest state only.
 
 ## Session
 
-- Date: 2026-12-01 (Gitea ticket #41, "Job Crawler update")
+- Date: 2026-12-03 (Gitea ticket #41, "Job Crawler update")
 - Model: Big Pickle (online model, direct session; PM harness not used)
-- HEAD: 4819c55 (greenhouse timestamps); stage-2 commit 51bef0e
+- HEAD: 7a016d3 (background scheduler); previous 500896e
 - `make check`: green (go vet, gofmt, all tests)
 
 ## Project state
 
-- Phases 0-3 done earlier. Phase 4 stage 1 and stage 2 are now complete.
-- Stage 2 (`filter.ScoreJob`) adds weighted tags + recency + source trust in a
-  fixed order with a per-component breakdown; clock is injected, filter pure.
-- Settings (no constants): `filter.tag_weights`, `filter.recency_days` (30),
-  `filter.recency_weight` (5), `filter.source_trust` (empty for now, owner
-  answer 2.1). Score stays informational, no cutoff (answer 4.1).
-- Owner answer 3.1 implemented: Greenhouse maps `first_published` to
-  `published_at` (recency input) and keeps `updated_at` in the new
-  `jobs.updated_at` column (migration 0006) as metadata; publishing time
-  falls back to `updated_at` only when a board omits `first_published`.
-- Owner answer 1.1: scheduler uses a global default plus a per-source override
-  map in settings, not a sources-table column.
-- Owner answer 5.1: do not deploy to the Heart yet. Answer 6.1: push `main`.
+- Phases 0-3 done earlier; Phase 4 stage 1+2 complete; Phase 5 scheduler landed.
+- `internal/crawler/cycle.go` now owns the shared cycle: `RunCycle` (all
+  enabled sources + filter pass) and `EvaluateVerdicts`. The UI button and the
+  scheduler both call these, so the two paths cannot drift.
+- `internal/crawler/scheduler.go`: `Scheduler.Run(ctx)` polls enabled sources
+  on their own timers. Global `crawl.interval_minutes` (default 60, 5-1440);
+  per-source `crawl.intervals` overrides (`name@minutes`, owner answer 1.1).
+  Disabled sources are skipped, per-source errors are logged and isolated,
+  settings are re-read every tick (live), and SIGTERM cancels within 1s.
+- Scheduler wiring is one goroutine in `cmd/jobcrawler/main.go`, started with
+  the signal context; `main` waits up to 1s for it at shutdown.
+- `crawl.concurrency` is still a placeholder (the loop is sequential).
+  `crawl.rate_per_host_ms` and `crawl.user_agent` are still constants in
+  `internal/crawler/fetcher.go`; docs now say "next scheduler follow-up", not
+  "this phase".
 
 ## Blockers / owner input needed
 
-- None. Live deployment waits for the scheduler + settings to stabilize.
+- None. Live deployment waits for the scheduler + settings to stabilize
+  (owner answer 5.1); nothing was deployed this session.
 
 ## Next task (ONE)
 
 ```
-TASK: Add a background crawl scheduler that polls enabled sources on a timer
-Phase: 5 (scheduler; handoff numbering, not roadmap "More sources")
-Playbook: docs/playbooks/add-a-setting.md (write a scheduler playbook if needed)
-Goal: one process loop runs the same crawl+filter cycle the UI button runs,
-  on a configurable interval, and stops cleanly on SIGTERM.
-Files to touch: internal/crawler/scheduler.go (~), scheduler_test.go (~),
-  internal/config/settings.go, internal/web/jobs.go (share the cycle),
-  cmd/jobcrawler/main.go, docs/config.md, docs/deploy.md
+TASK: Turn the crawler's rate limit and User-Agent into runtime settings
+Phase: 5 follow-up (finish the settings migration started by the scheduler)
+Playbook: docs/playbooks/add-a-setting.md
+Goal: the fetcher reads crawl.rate_per_host_ms and crawl.user_agent from the
+  effective runtime settings on each cycle instead of package constants.
+Files to touch: internal/config/settings.go, internal/crawler/fetcher.go,
+  internal/crawler/cycle.go, internal/crawler/scheduler.go, docs/config.md,
+  tests for fetch pacing and UA selection
 Done when:
-  1. `crawl.interval_minutes` (default 60, 5-1440) is a validated setting, and
-     `crawl.intervals` accepts per-source overrides `name@minutes` (owner 1.1).
-  2. The loop skips disabled sources, survives per-source errors, and shutdown
-     cancels within 1s.
-  3. `make check` green; docs rows + handoff updated.
-STOP if: per-source schedules need a schema change -> ask the owner; config map
-  was chosen, so do not add a migration unprompted.
+  1. `crawl.rate_per_host_ms` (default 2000, 250-60000) and `crawl.user_agent`
+     (default DefaultUA(), must contain "/") are validated runtime settings.
+  2. NewFetcher takes the effective values, jitter scales with the floor, and
+     the UA actually reaches the request (httptest assertion).
+  3. `make check` green; docs/config.md loses its "constant until Phase 5"
+     notes; handoff updated.
+STOP if: making UA/rate live needs a new dependency or changes the politeness
+  contract in docs/sources.md -> ask the owner first.
 ```
 
 ## Invariants to keep
@@ -67,5 +71,5 @@ STOP if: per-source schedules need a schema change -> ask the owner; config map
 cd "/home/esemby/Documents/Default Project/jobcrawler"
 make check
 git log --oneline -3
-go test ./internal/filter ./internal/web -count=1
+go test ./internal/crawler ./internal/config -count=1
 ```
