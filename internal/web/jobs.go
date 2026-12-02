@@ -9,11 +9,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
-	"github.com/Esemby/JobCrawler/internal/config"
 	"github.com/Esemby/JobCrawler/internal/crawler"
-	"github.com/Esemby/JobCrawler/internal/filter"
 	"github.com/Esemby/JobCrawler/internal/sources/greenhouse"
 	"github.com/Esemby/JobCrawler/internal/store"
 )
@@ -239,77 +236,32 @@ func (s *Server) toggleSourceHandler() http.Handler {
 	})
 }
 
-// crawlRunHandler crawls every ENABLED source, sequentially, each with its
-// own politeness budget, then re-runs the stage-1 filter over all active
-// jobs, saves verdicts, and reports one summary line per source as flash.
-// A fresh Fetcher per run keeps politeness state scoped and predictable.
+// crawlRunHandler runs the shared crawl+filter cycle (crawler.RunCycle) and
+// reports one summary line per source as flash. The scheduler calls the same
+// cycle, so the button and the background timers cannot drift apart.
 func (s *Server) crawlRunHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.deps.Store == nil {
 			http.Error(w, "no store configured", http.StatusInternalServerError)
 			return
 		}
-		ctx := r.Context()
-		sources, err := s.deps.Store.ListSources(ctx)
+		result, err := crawler.RunCycle(r.Context(), s.deps.Store)
 		if err != nil {
-			http.Error(w, "list sources: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "crawl run: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		f := crawler.NewFetcher(crawler.DefaultUA())
 		var lines []string
-		for _, src := range sources {
-			if !src.Enabled {
+		for _, out := range result.Sources {
+			if out.Err != nil {
+				lines = append(lines, fmt.Sprintf("%s: FAILED %v", out.Name, out.Err))
 				continue
 			}
-			n, err := crawler.CrawlSource(ctx, f, s.deps.Store, src)
-			switch {
-			case err != nil:
-				lines = append(lines, fmt.Sprintf("%s: FAILED %v", src.Name, err))
-				continue
-			default:
-				lines = append(lines, fmt.Sprintf("%s: %d new", src.Name, n))
-			}
-		}
-		rej, acc, err := s.evaluateVerdicts(ctx)
-		if err != nil {
-			http.Error(w, "evaluate verdicts: "+err.Error(), http.StatusInternalServerError)
-			return
+			lines = append(lines, fmt.Sprintf("%s: %d new", out.Name, out.New))
 		}
 		s.redirect(w, r, "/jobs",
 			"crawl run — "+strings.Join(lines, " | ")+fmt.Sprintf(
-				" | stage 1: %d accepted, %d rejected", acc, rej))
+				" | stage 1: %d accepted, %d rejected", result.Accepted, result.Rejected))
 	})
-}
-
-// evaluateVerdicts re-runs stage 1 over every active job and upserts the
-// results (migration 0003). Re-evaluating everything each run is idempotent
-// by fingerprint and keeps verdicts truthful when filter settings change.
-// Returns (rejected, accepted) counts.
-func (s *Server) evaluateVerdicts(ctx context.Context) (int, int, error) {
-	overrides, err := s.deps.Store.ListSettings(ctx)
-	if err != nil {
-		return 0, 0, err
-	}
-	effective := config.Effective(overrides)
-	cfg := filter.ConfigFromSettings(effective)
-	scoring := filter.ScoringFromSettings(effective)
-	jobs, err := s.deps.Store.ListJobs(ctx, "active")
-	if err != nil {
-		return 0, 0, err
-	}
-	verdicts := filter.EvaluateAll(jobs, cfg, scoring, time.Now().UTC())
-	rej, acc := 0, 0
-	for _, v := range verdicts {
-		if v.Result == store.Rejected {
-			rej++
-		} else {
-			acc++
-		}
-	}
-	if err := s.deps.Store.SaveVerdicts(ctx, verdicts); err != nil {
-		return 0, 0, err
-	}
-	return rej, acc, nil
 }
 
 // redirect sends the standard flash redirect (settings.go pattern, without

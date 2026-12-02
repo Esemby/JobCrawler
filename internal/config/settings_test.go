@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestValidateSetting(t *testing.T) {
@@ -23,6 +24,15 @@ func TestValidateSetting(t *testing.T) {
 		{"concurrency too high", "crawl.concurrency", "9", "1 to 8"},
 		{"concurrency too low", "crawl.concurrency", "0", "1 to 8"},
 		{"concurrency not numeric", "crawl.concurrency", "many", "1 to 8"},
+		{"interval accept", "crawl.interval_minutes", "60", ""},
+		{"interval too low", "crawl.interval_minutes", "4", "5 to 1440"},
+		{"interval too high", "crawl.interval_minutes", "1441", "5 to 1440"},
+		{"interval not numeric", "crawl.interval_minutes", "hourly", "5 to 1440"},
+		{"intervals accept", "crawl.intervals", "propublica@30, greenhouse-test@120", ""},
+		{"intervals empty accept", "crawl.intervals", "", ""},
+		{"intervals missing at", "crawl.intervals", "propublica", "name@minutes"},
+		{"intervals minutes too low", "crawl.intervals", "propublica@4", "5 to 1440"},
+		{"intervals newline rejected", "crawl.intervals", "a@30\nb@60", "single line"},
 		{"recency days accept", "filter.recency_days", "90", ""},
 		{"recency days too high", "filter.recency_days", "366", "1 to 365"},
 		{"recency days too low", "filter.recency_days", "0", "1 to 365"},
@@ -96,5 +106,48 @@ func TestParseLogLevel(t *testing.T) {
 				t.Errorf("ParseLogLevel(%q) err = %v, wantErr %v", tt.value, err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestParseIntervals(t *testing.T) {
+	got, err := ParseIntervals("ProPublica@30, greenhouse-test@120")
+	if err != nil {
+		t.Fatalf("ParseIntervals: %v", err)
+	}
+	if got["propublica"] != 30 || got["greenhouse-test"] != 120 {
+		t.Errorf("ParseIntervals = %v, want propublica:30 greenhouse-test:120", got)
+	}
+	if len(got) != 2 {
+		t.Errorf("ParseIntervals len = %d, want 2", len(got))
+	}
+	if empty, err := ParseIntervals(""); err != nil || len(empty) != 0 {
+		t.Errorf("ParseIntervals(\"\") = %v, %v; want empty, nil", empty, err)
+	}
+	if _, err := ParseIntervals("no-at-sign"); err == nil {
+		t.Error("ParseIntervals accepted a spec without @")
+	}
+}
+
+func TestCrawlSchedule(t *testing.T) {
+	global, overrides := CrawlSchedule(map[string]string{
+		"crawl.interval_minutes": "45",
+		"crawl.intervals":        "greenhouse-test@15",
+	})
+	if global != 45*time.Minute {
+		t.Errorf("global = %v, want 45m", global)
+	}
+	if overrides["greenhouse-test"] != 15*time.Minute {
+		t.Errorf("override = %v, want 15m", overrides["greenhouse-test"])
+	}
+	// Bad stored values fall back to the default instead of killing the loop.
+	global, overrides = CrawlSchedule(map[string]string{
+		"crawl.interval_minutes": "oops",
+		"crawl.intervals":        "broken",
+	})
+	if global != time.Hour {
+		t.Errorf("fallback global = %v, want 1h", global)
+	}
+	if len(overrides) != 0 {
+		t.Errorf("fallback overrides = %v, want empty", overrides)
 	}
 }

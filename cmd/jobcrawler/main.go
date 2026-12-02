@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Esemby/JobCrawler/internal/config"
+	"github.com/Esemby/JobCrawler/internal/crawler"
 	"github.com/Esemby/JobCrawler/internal/store/sqlite"
 	"github.com/Esemby/JobCrawler/internal/version"
 	"github.com/Esemby/JobCrawler/internal/web"
@@ -86,6 +87,15 @@ func run() error {
 	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	// Background scheduler: same crawl+filter cycle as the UI button, on the
+	// per-source intervals from runtime settings (crawl.interval_minutes /
+	// crawl.intervals). Cancelled by the same SIGINT/SIGTERM as the server.
+	schedulerDone := make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		(&crawler.Scheduler{Store: st}).Run(sigCtx)
+	}()
+
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- httpSrv.ListenAndServe()
@@ -103,6 +113,11 @@ func run() error {
 		defer cancel()
 		if err := httpSrv.Shutdown(shutdownCtx); err != nil {
 			slog.Error("http shutdown", "err", err)
+		}
+		select {
+		case <-schedulerDone:
+		case <-time.After(time.Second):
+			slog.Warn("scheduler did not stop within 1s")
 		}
 	}
 	return nil

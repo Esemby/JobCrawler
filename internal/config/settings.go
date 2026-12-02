@@ -6,6 +6,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Setting describes one runtime setting row (docs/config.md "Runtime
@@ -40,7 +41,15 @@ func Registered() []Setting {
 		},
 		{
 			Key: "crawl.concurrency", Type: "int", Default: "2", Restart: false,
-			Help: "Parallel fetches, 1-8. Keep low on the Pi. Placeholder until the crawler exists (Phase 4).",
+			Help: "Parallel fetches, 1-8. Keep low on the Pi. Currently sequential; placeholder value.",
+		},
+		{
+			Key: "crawl.interval_minutes", Type: "int", Default: "60", Restart: false,
+			Help: "Default minutes between background crawls, 5-1440. Per-source overrides go in crawl.intervals. Applies live.",
+		},
+		{
+			Key: "crawl.intervals", Type: "string", Default: "", Restart: false,
+			Help: "Per-source scheduler overrides: specs 'name@minutes', comma-separated, minutes 5-1440. Unlisted sources use crawl.interval_minutes. Applies live.",
 		},
 		{
 			Key: "filter.blacklist_companies", Type: "string", Default: "", Restart: false,
@@ -112,6 +121,13 @@ func ValidateSetting(key, value string) error {
 		if err != nil || n < 1 || n > 8 {
 			return fmt.Errorf("crawl.concurrency %q: must be an integer from 1 to 8", value)
 		}
+	case "crawl.interval_minutes":
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 5 || n > 1440 {
+			return fmt.Errorf("crawl.interval_minutes %q: must be an integer from 5 to 1440", value)
+		}
+	case "crawl.intervals":
+		return validateIntervals(value)
 	case "filter.blacklist_companies":
 		return validateFilterList("filter.blacklist_companies", value)
 	case "filter.no_gos":
@@ -149,6 +165,60 @@ func validateFilterList(key, value string) error {
 		return fmt.Errorf("%s: must be a single line (comma-separated)", key)
 	}
 	return nil
+}
+
+// ParseIntervals reads crawl.intervals specs: "name@minutes" comma-separated.
+// An empty value returns an empty map; names are lowercased so lookups match
+// the store's source names. Minutes must be 5-1440, like the global setting.
+func ParseIntervals(value string) (map[string]int, error) {
+	out := make(map[string]int)
+	for _, raw := range strings.Split(value, ",") {
+		spec := strings.TrimSpace(raw)
+		if spec == "" {
+			continue
+		}
+		name, minuteText, ok := strings.Cut(spec, "@")
+		name = strings.ToLower(strings.TrimSpace(name))
+		if !ok || name == "" || len(name) > 40 || strings.ContainsAny(name, " \t") {
+			return nil, fmt.Errorf("crawl.intervals %q: spec %q must be name@minutes", value, spec)
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(minuteText))
+		if err != nil || n < 5 || n > 1440 {
+			return nil, fmt.Errorf("crawl.intervals %q: %q minutes must be an integer from 5 to 1440", value, spec)
+		}
+		out[name] = n
+	}
+	return out, nil
+}
+
+// validateIntervals bounds crawl.intervals like the filter lists, then defers
+// the syntax to ParseIntervals so load-time and runtime agree.
+func validateIntervals(value string) error {
+	if len(value) > 2000 {
+		return fmt.Errorf("crawl.intervals: value is %d chars, must be at most 2000", len(value))
+	}
+	if strings.Contains(value, "\n") {
+		return fmt.Errorf("crawl.intervals: must be a single line (comma-separated)")
+	}
+	_, err := ParseIntervals(value)
+	return err
+}
+
+// CrawlSchedule turns effective settings into the global crawl interval and
+// per-source overrides. Invalid stored values fall back to the defaults: the
+// save path rejects them, and the scheduler must never die on bad data.
+func CrawlSchedule(effective map[string]string) (time.Duration, map[string]time.Duration) {
+	minutes := 60
+	if n, err := strconv.Atoi(effective["crawl.interval_minutes"]); err == nil && n >= 5 && n <= 1440 {
+		minutes = n
+	}
+	overrides := make(map[string]time.Duration)
+	if specs, err := ParseIntervals(effective["crawl.intervals"]); err == nil {
+		for name, m := range specs {
+			overrides[name] = time.Duration(m) * time.Minute
+		}
+	}
+	return time.Duration(minutes) * time.Minute, overrides
 }
 
 // ParseLogLevel maps a level name to an slog.Level. Shared by main (startup)

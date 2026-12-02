@@ -17,6 +17,10 @@ background and the facts that rarely change.
   8080. This project uses 8090 by default.**
 - systemd unit: type=simple, Restart=on-failure, MemoryMax tuned to Pi budget,
   `RestartSec=5`, stop with SIGTERM (graceful shutdown must work).
+- Background scheduler: one goroutine runs the same crawl+filter cycle as the
+  UI's "run now" button, on `crawl.interval_minutes` (default 60) with optional
+  per-source `crawl.intervals` overrides. It starts idle (first crawl one
+  interval after boot) and stops on SIGTERM within 1s.
 - Zero telemetry. No secrets on disk in clear outside the config file the owner owns.
 
 ## RAM budget
